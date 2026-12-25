@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/lib/supabase";
 import { SAMPLE_OFFERS } from "@/data/sampleOffers";
 import { LaqtaOffer, OfferCategory } from "@/types/offers";
 import { OfferCard } from "@/components/OfferCard";
@@ -38,63 +37,41 @@ export default function HomePage() {
   useEffect(() => {
     let active = true;
 
-    async function loadFromSupabase() {
-      const { data: settings } = await supabase
-        .from("app_settings")
-        .select("usd_to_iqd_rate")
-        .eq("id", 1)
-        .single();
+    async function loadFromApi() {
+      try {
+        const res = await fetch("/api/offers", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
 
-      if (active && settings?.usd_to_iqd_rate) {
-        setUsdToIqd(Number(settings.usd_to_iqd_rate));
+        if (!active) return;
+        if (json.usdToIqd) setUsdToIqd(Number(json.usdToIqd));
+        if (!Array.isArray(json.offers) || json.offers.length === 0) return;
+
+        const mapped: LaqtaOffer[] = json.offers.map((row: any) => {
+          const svc = Array.isArray(row.services) ? row.services[0] : row.services;
+          return {
+            id: row.id,
+            serviceName: svc?.name ?? "خدمة رسمية",
+            category: (svc?.category as LaqtaOffer["category"]) ?? "ai",
+            planName: row.plan_name,
+            originalPriceUsd: Number(row.original_price_usd),
+            discountPriceUsd: Number(row.discount_price_usd),
+            billingCycle: BILLING_MAP[row.billing_cycle] ?? "شهري",
+            iraqStatus: IRAQ_STATUS_MAP[row.iraq_status] ?? "متاح مباشرة",
+            paymentMethods: Array.isArray(row.payment_methods) ? row.payment_methods : [],
+            officialOfferUrl: row.official_offer_url,
+            lastVerifiedLabel: "تم التحقق من المصدر الرسمي",
+            badge: row.discount_percent > 0 ? `خصم ${row.discount_percent}%` : undefined,
+          };
+        });
+
+        setOffers(mapped);
+      } catch {
+        // Keep fallback offers if offline
       }
-
-      const { data, error } = await supabase
-        .from("offers")
-        .select(
-          `
-          id,
-          plan_name,
-          original_price_usd,
-          discount_price_usd,
-          discount_percent,
-          billing_cycle,
-          iraq_status,
-          payment_methods,
-          official_offer_url,
-          last_verified_at,
-          services (
-            name,
-            category
-          )
-        `
-        )
-        .eq("status", "published");
-
-      if (!active || error || !data || data.length === 0) return;
-
-      const mapped: LaqtaOffer[] = data.map((row: any) => {
-        const svc = Array.isArray(row.services) ? row.services[0] : row.services;
-        return {
-          id: row.id,
-          serviceName: svc?.name ?? "خدمة رسمية",
-          category: (svc?.category as LaqtaOffer["category"]) ?? "ai",
-          planName: row.plan_name,
-          originalPriceUsd: Number(row.original_price_usd),
-          discountPriceUsd: Number(row.discount_price_usd),
-          billingCycle: BILLING_MAP[row.billing_cycle] ?? "شهري",
-          iraqStatus: IRAQ_STATUS_MAP[row.iraq_status] ?? "متاح مباشرة",
-          paymentMethods: Array.isArray(row.payment_methods) ? row.payment_methods : [],
-          officialOfferUrl: row.official_offer_url,
-          lastVerifiedLabel: "تم التحقق من المصدر الرسمي",
-          badge: row.discount_percent > 0 ? `خصم ${row.discount_percent}%` : undefined,
-        };
-      });
-
-      setOffers(mapped);
     }
 
-    loadFromSupabase();
+    loadFromApi();
     return () => {
       active = false;
     };
