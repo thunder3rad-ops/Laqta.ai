@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function GET() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -11,11 +11,10 @@ export async function GET() {
     return NextResponse.json({ error: "Missing Supabase env" }, { status: 500 });
   }
 
-  const supabase = createClient(url, key);
+  try {
+    const supabase = createClient(url, key);
 
-  const [{ data: settings }, { data: offers, error }] = await Promise.all([
-    supabase.from("app_settings").select("usd_to_iqd_rate").eq("id", 1).single(),
-    supabase
+    const { data: offers, error } = await supabase
       .from("offers")
       .select(
         `
@@ -35,15 +34,18 @@ export async function GET() {
         )
       `
       )
-      .eq("status", "published"),
-  ]);
+      .eq("status", "published");
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      usdToIqd: 1320,
+      offers: offers ?? [],
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Network error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  return NextResponse.json({
-    usdToIqd: settings?.usd_to_iqd_rate ? Number(settings.usd_to_iqd_rate) : 1320,
-    offers: offers ?? [],
-  });
 }
